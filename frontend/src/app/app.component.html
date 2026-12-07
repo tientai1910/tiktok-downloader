@@ -1,0 +1,255 @@
+<div class="page">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">TT</div>
+      <div>
+        <h1>TikTok Bulk &amp; Channel Downloader</h1>
+        <p class="subtitle">Tải nhiều link • Tải theo kênh • Tự động fix lỗi video gắn giỏ hàng mất hình (H.265 → H.264)</p>
+      </div>
+    </div>
+
+    <div class="status-bar" *ngIf="toolStatus">
+      <span class="pill" [class.ok]="toolStatus.ytDlpAvailable" [class.bad]="!toolStatus.ytDlpAvailable">
+        yt-dlp: {{ toolStatus.ytDlpVersion }}
+      </span>
+      <span class="pill" [class.ok]="toolStatus.ffmpegAvailable" [class.bad]="!toolStatus.ffmpegAvailable">
+        FFmpeg: {{ toolStatus.ffmpegAvailable ? 'OK' : 'Thiếu' }}
+      </span>
+      <button class="btn btn-sm btn-ghost" (click)="updateYtDlp()" [disabled]="updatingYtDlp">
+        {{ updatingYtDlp ? 'Đang cập nhật...' : 'Cập nhật yt-dlp' }}
+      </button>
+    </div>
+  </header>
+
+  <div class="toast" *ngIf="toastMessage" [class]="toastType">
+    {{ toastMessage }}
+  </div>
+
+  <main class="container">
+    <!-- Input Panel -->
+    <section class="card">
+      <div class="tabs">
+        <button class="tab" [class.active]="activeTab === 'links'" (click)="activeTab = 'links'">
+          Tải nhiều link
+        </button>
+        <button class="tab" [class.active]="activeTab === 'channel'" (click)="activeTab = 'channel'">
+          Tải theo kênh (&#64;username)
+        </button>
+      </div>
+
+      <!-- Common Options -->
+      <div class="options-row">
+        <div class="mode-switch" title="Siêu nhanh tải bản H.264 gốc của TikTok (~2 giây/video, không cần convert). Full HD 1080p sắc nét hơn nhưng có thể cần convert GPU ~10-15s.">
+          <button type="button" class="mode-btn" [class.active]="!preferHd" (click)="preferHd = false">
+            ⚡ Siêu nhanh (~2s)
+          </button>
+          <button type="button" class="mode-btn" [class.active]="preferHd" (click)="preferHd = true">
+            HD 1080p
+          </button>
+        </div>
+
+        <label class="checkbox-label" title="Ưu tiên H.264 và tự động convert video ByteVC1/H.265 sang H.264 để không bị đen màn hình chỉ có tiếng">
+          <input type="checkbox" [(ngModel)]="forceH264" />
+          <span><strong>Auto Fix Giỏ Hàng (H.264)</strong></span>
+        </label>
+
+        <label class="checkbox-label">
+          <input type="checkbox" [(ngModel)]="skipExisting" />
+          <span>Bỏ qua video đã tải</span>
+        </label>
+
+        <button class="btn btn-sm btn-ghost" (click)="showCookies = !showCookies">
+          {{ showCookies ? 'Ẩn Cookie' : '+ Cookie' }}
+        </button>
+      </div>
+
+      <div class="cookies-box" *ngIf="showCookies">
+        <label>Netscape Cookies (chỉ cần khi TikTok yêu cầu đăng nhập hoặc quét kênh rất lớn):</label>
+        <textarea
+          [(ngModel)]="cookiesText"
+          rows="4"
+          placeholder="# Netscape HTTP Cookie File&#10;.tiktok.com&#9;TRUE&#9;/&#9;TRUE&#9;..."></textarea>
+      </div>
+
+      <!-- TAB 1: Multi-Links -->
+      <div *ngIf="activeTab === 'links'" class="tab-content">
+        <label class="field-label">Dán danh sách link TikTok (mỗi dòng 1 link, hỗ trợ link rút gọn vt.tiktok.com / video gắn giỏ hàng):</label>
+        <textarea
+          [(ngModel)]="linksInput"
+          rows="6"
+          placeholder="https://www.tiktok.com/@username/video/7123456789012345678&#10;https://vt.tiktok.com/ZSxxxxxxx/"></textarea>
+
+        <div class="action-row">
+          <input
+            type="text"
+            class="input-folder"
+            [(ngModel)]="subFolder"
+            placeholder="Thư mục con lưu trên máy chủ (tùy chọn, VD: shop_review)" />
+          <button class="btn btn-primary" (click)="submitLinks()" [disabled]="submittingLinks">
+            {{ submittingLinks ? 'Đang gửi...' : 'Bắt đầu tải tất cả' }}
+          </button>
+        </div>
+      </div>
+
+      <!-- TAB 2: Channel -->
+      <div *ngIf="activeTab === 'channel'" class="tab-content">
+        <label class="field-label">Nhập link kênh TikTok hoặc &#64;username:</label>
+        <div class="channel-bar">
+          <input
+            type="text"
+            [(ngModel)]="channelInput"
+            placeholder="VD: @username hoặc https://www.tiktok.com/@username"
+            (keyup.enter)="scanChannel()" />
+          <div class="mode-switch">
+            <button type="button" class="mode-btn" [class.active]="!scanAll" (click)="scanAll = false">
+              Theo số lượng
+            </button>
+            <button type="button" class="mode-btn" [class.active]="scanAll" (click)="scanAll = true">
+              Tất cả kênh
+            </button>
+          </div>
+          <div class="max-box" *ngIf="!scanAll">
+            <span>Size:</span>
+            <input type="number" [(ngModel)]="maxVideos" min="1" max="5000" />
+          </div>
+          <button class="btn btn-primary" (click)="scanChannel()" [disabled]="scanningChannel">
+            {{ scanningChannel ? 'Đang quét kênh...' : (autoDownloadAfterScan ? 'Quét & Tải ngay' : 'Quét video kênh') }}
+          </button>
+        </div>
+
+        <div class="channel-sub-options">
+          <label class="checkbox-label">
+            <input type="checkbox" [(ngModel)]="autoDownloadAfterScan" />
+            <span>Tự động tải luôn tất cả video ngay sau khi quét xong</span>
+          </label>
+          <span class="muted" *ngIf="scanAll">
+            (Đang chọn quét <strong>toàn bộ video</strong> của kênh — kênh lớn có thể mất 1–3 phút)
+          </span>
+        </div>
+
+        <div class="error-banner" *ngIf="channelError">
+          {{ channelError }}
+        </div>
+
+        <div class="channel-results" *ngIf="channelVideos.length > 0">
+          <div class="channel-toolbar">
+            <div>
+              <strong>Kênh {{ scannedUploader }}</strong> — tìm thấy {{ channelVideos.length }} video
+              (đã chọn: <strong>{{ selectedChannelCount }}</strong>)
+            </div>
+            <div class="toolbar-btns">
+              <button class="btn btn-sm btn-ghost" (click)="toggleAllChannel(true)">Chọn tất cả</button>
+              <button class="btn btn-sm btn-ghost" (click)="selectUnseenChannel()">Chỉ chọn chưa tải</button>
+              <button class="btn btn-sm btn-ghost" (click)="toggleAllChannel(false)">Bỏ chọn</button>
+              <button class="btn btn-primary btn-sm" (click)="downloadSelectedChannelVideos()" [disabled]="selectedChannelCount === 0">
+                Tải {{ selectedChannelCount }} video đã chọn
+              </button>
+            </div>
+          </div>
+
+          <div class="video-grid">
+            <label class="video-item" *ngFor="let v of channelVideos" [class.selected]="v.selected">
+              <input type="checkbox" [(ngModel)]="v.selected" />
+              <div class="video-info">
+                <div class="video-title">{{ v.title }}</div>
+                <div class="video-meta">
+                  <span>ID: {{ v.id }}</span>
+                  <span *ngIf="v.duration">⏱ {{ formatDuration(v.duration) }}</span>
+                  <span *ngIf="v.viewCount">👁 {{ formatViews(v.viewCount) }}</span>
+                  <span class="badge-done" *ngIf="v.alreadyDownloaded">Đã tải trước đó</span>
+                </div>
+              </div>
+            </label>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Download Queue Panel -->
+    <section class="card">
+      <div class="queue-header">
+        <div>
+          <h2>Danh sách tải ({{ tasks.length }})</h2>
+          <span class="muted">
+            Đang xử lý: {{ activeCount }} • Hoàn tất: {{ completedCount }}
+          </span>
+        </div>
+        <div class="toolbar-btns">
+          <button class="btn btn-success btn-sm" *ngIf="completedCount > 0" (click)="downloadAllZip()">
+            Tải tất cả về máy (.ZIP)
+          </button>
+          <button class="btn btn-ghost btn-sm" *ngIf="tasks.length > 0" (click)="clearFinished()">
+            Xóa mục đã xong
+          </button>
+        </div>
+      </div>
+
+      <div class="empty-state" *ngIf="tasks.length === 0">
+        Chưa có video nào trong danh sách. Hãy dán link hoặc quét kênh ở trên để bắt đầu!
+      </div>
+
+      <div class="task-list" *ngIf="tasks.length > 0">
+        <div class="task-row" *ngFor="let t of tasks">
+          <div class="task-main">
+            <div class="task-top">
+              <span class="status-badge" [class]="t.status.toLowerCase()">
+                {{ statusLabel(t.status) }}
+              </span>
+              <span class="codec-badge" *ngIf="t.convertedToH264" title="Đã tự động chuyển đổi từ {{ t.codecBefore }} sang H.264">
+                FIXED {{ t.codecBefore?.toUpperCase() }} → H.264
+              </span>
+              <span class="codec-badge ok" *ngIf="!t.convertedToH264 && t.codecAfter">
+                {{ t.codecAfter.toUpperCase() }}
+              </span>
+              <strong class="task-title">{{ t.title || t.url }}</strong>
+            </div>
+
+            <div class="task-sub">
+              <span *ngIf="t.uploader">&#64;{{ t.uploader }} • </span>
+              <span>{{ t.statusDetail }}</span>
+              <span *ngIf="t.fileSize"> • {{ formatSize(t.fileSize) }}</span>
+            </div>
+
+            <div class="task-error" *ngIf="t.errorMessage">
+              {{ t.errorMessage }}
+            </div>
+
+            <div class="progress-track" *ngIf="t.status === 'DOWNLOADING' || t.status === 'CONVERTING' || t.status === 'QUEUED'">
+              <div
+                class="progress-fill"
+                [class.converting]="t.status === 'CONVERTING'"
+                [style.width.%]="t.progress"></div>
+            </div>
+          </div>
+
+          <div class="task-actions">
+            <button class="btn btn-sm btn-ghost" *ngIf="t.status === 'COMPLETED'" (click)="openPreview(t)">
+              Xem thử
+            </button>
+            <a class="btn btn-sm btn-primary" *ngIf="t.status === 'COMPLETED'" [href]="downloadFileUrl(t)" download>
+              Tải MP4
+            </a>
+            <button class="btn btn-sm btn-danger" (click)="cancelOrRemove(t)">
+              {{ (t.status === 'QUEUED' || t.status === 'DOWNLOADING' || t.status === 'CONVERTING') ? 'Hủy' : 'Xóa' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Video Preview Modal -->
+  <div class="modal-backdrop" *ngIf="previewTask" (click)="closePreview()">
+    <div class="modal-content" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <strong>{{ previewTask.title || previewTask.fileName }}</strong>
+        <button class="btn btn-sm btn-ghost" (click)="closePreview()">Đóng ✕</button>
+      </div>
+      <video [src]="previewFileUrl(previewTask)" controls autoplay class="preview-player"></video>
+      <div class="modal-footer">
+        <span class="muted">Codec: {{ previewTask.codecAfter?.toUpperCase() }} • {{ formatSize(previewTask.fileSize) }}</span>
+        <a class="btn btn-primary btn-sm" [href]="downloadFileUrl(previewTask)" download>Tải video MP4 về máy</a>
+      </div>
+    </div>
+  </div>
+</div>

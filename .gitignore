@@ -1,0 +1,21 @@
+# Large binaries (exceed GitHub 100MB limit - run download-bin.ps1 to fetch)
+bin/
+
+# Downloaded user videos & archives
+downloads/
+
+# Build outputs
+app/*.jar
+backend/target/
+backend/src/main/resources/static/
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+
+# Logs & IDE files
+*.log
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
