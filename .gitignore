@@ -19,3 +19,8 @@ frontend/.angular/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Python virtualenv & cache
+backend-python/.venv/
+**/__pycache__/
+*.pyc
