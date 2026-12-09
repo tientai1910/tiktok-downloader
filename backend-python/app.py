@@ -43,9 +43,14 @@ TIME_PATTERN = re.compile(r"time=(\d{2}):(\d{2}):(\d{2}(?:\.\d+)?)")
 
 
 def get_exe(name: str) -> str:
-    local = BIN_DIR / f"{name}.exe"
-    if local.exists():
-        return str(local)
+    for candidate in (
+        BIN_DIR / (f"{name}.exe" if os.name == "nt" else name),
+        BIN_DIR / name,
+        Path("/opt/homebrew/bin") / name,
+        Path("/usr/local/bin") / name,
+    ):
+        if candidate.exists():
+            return str(candidate)
     found = shutil.which(name)
     return found or name
 
@@ -242,9 +247,20 @@ def transcode_to_h264(file_path: Path, task: Dict[str, Any], cancel_ev: threadin
     total_dur = probe_duration(file_path)
     tmp_out = file_path.with_name(file_path.name + ".h264.mp4")
 
-    # Ưu tiên GPU AMD (h264_amf) -> fallback CPU ultrafast
-    encoder_cmds = [
-        (
+    # Ưu tiên GPU phần cứng (macOS: VideoToolbox, Windows: AMD AMF) -> fallback CPU ultrafast
+    encoder_cmds = []
+    if sys.platform == "darwin":
+        encoder_cmds.append((
+            "Mac GPU",
+            [
+                FFMPEG_EXE, "-y", "-i", str(file_path),
+                "-c:v", "h264_videotoolbox", "-q:v", "65",
+                "-pix_fmt", "yuv420p", "-c:a", "copy",
+                "-movflags", "+faststart", str(tmp_out),
+            ],
+        ))
+    elif os.name == "nt":
+        encoder_cmds.append((
             "GPU",
             [
                 FFMPEG_EXE, "-y", "-i", str(file_path),
@@ -253,17 +269,17 @@ def transcode_to_h264(file_path: Path, task: Dict[str, Any], cancel_ev: threadin
                 "-pix_fmt", "yuv420p", "-c:a", "copy",
                 "-movflags", "+faststart", str(tmp_out),
             ],
-        ),
-        (
-            "CPU",
-            [
-                FFMPEG_EXE, "-y", "-i", str(file_path),
-                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
-                "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
-                "-movflags", "+faststart", str(tmp_out),
-            ],
-        ),
-    ]
+        ))
+
+    encoder_cmds.append((
+        "CPU",
+        [
+            FFMPEG_EXE, "-y", "-i", str(file_path),
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+            "-movflags", "+faststart", str(tmp_out),
+        ],
+    ))
 
     last_code = -1
     for label, cmd in encoder_cmds:
